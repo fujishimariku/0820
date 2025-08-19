@@ -1,0 +1,1259 @@
+{% extends 'tracker/base.html' %}
+{% load static %}
+{% csrf_token %}
+{% block title %}ちょこシェアMAP{% endblock %}
+
+{% block extra_head %}
+<!-- CSPメタタグ -->
+<meta http-equiv="Content-Security-Policy" content="
+    default-src 'self';
+    script-src 'self' 'nonce-{{ nonce }}' https://unpkg.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net;
+    style-src 'self' 'unsafe-inline' https://unpkg.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net;
+    img-src 'self' data: https://*.openstreetmap.org https://*.tile.openstreetmap.org;
+    connect-src 'self' ws: wss:;
+    font-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net;
+    object-src 'none';
+    base-uri 'self';
+    form-action 'self';
+    frame-ancestors 'none';
+">
+
+
+<!-- セキュリティヘッダー -->
+<meta http-equiv="X-Content-Type-Options" content="nosniff">
+<meta http-equiv="X-Frame-Options" content="DENY">
+<meta http-equiv="X-XSS-Protection" content="1; mode=block">
+<meta http-equiv="Referrer-Policy" content="strict-origin-when-cross-origin">
+
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">
+                    <i class="fas fa-map-marker-alt" aria-hidden="true"></i> 
+                    <span>位置情報共有マップ</span>
+                </h5>
+                <div class="d-flex align-items-center">
+                    <small class="text-muted me-3">残り時間: </small>
+                    <span id="countdown" class="countdown me-3" role="timer" aria-live="polite"></span>
+                    <button 
+                        id="chat-toggle" 
+                        class="btn btn-primary btn-sm position-relative" 
+                        type="button" 
+                        aria-label="チャットを開く"
+                        title="チャット"
+                    >
+                        <i class="fas fa-comments"></i>
+                        <span id="chat-notification-badge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="display: none;">
+                            <span id="unread-count">0</span>
+                            <span class="visually-hidden">未読メッセージ</span>
+                        </span>
+                    </button>
+                </div>
+            </div>
+            <div class="card-body p-0">
+                <div id="map" class="map-container" role="application" aria-label="位置情報共有マップ"></div>
+            </div>
+        </div>
+        
+        <div class="card mt-3">
+            <div class="card-header">
+                <h6 class="mb-0">
+                    <i class="fas fa-cog" aria-hidden="true"></i> 設定
+                </h6>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <label for="participant-name" class="form-label">表示名（30文字以内）</label>
+                        <input 
+                            type="text" 
+                            class="form-control" 
+                            id="participant-name" 
+                            placeholder="例: 田中太郎"
+                            maxlength="30"
+                            autocomplete="off"
+                            spellcheck="false"
+                            data-sanitize="true"
+                            aria-describedby="participant-name-help"
+                        >
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">位置情報共有</label>
+                        <div>
+                            <button id="toggle-sharing" class="btn btn-success" type="button" aria-describedby="sharing-help">
+                                <i class="fas fa-play" aria-hidden="true"></i> 
+                                <span>共有開始</span>
+                            </button>
+                            <button id="reset-view" class="btn btn-info ms-2" type="button" aria-label="マップを全体表示にリセット">
+                                <i class="fas fa-expand-arrows-alt" aria-hidden="true"></i> 
+                                <span>全体表示</span>
+                            </button>
+                            <button id="leave-session" class="btn btn-danger ms-2" type="button" aria-describedby="leave-help">
+                                <i class="fas fa-sign-out-alt" aria-hidden="true"></i> 
+                                <span>退出</span>
+                            </button>
+                        </div>
+                        <div id="sharing-help" class="form-text">
+                            位置情報の共有を開始/停止します
+                        </div>
+                    </div>
+                </div>
+                <div class="mt-2">
+                    <small class="text-muted">
+                        位置情報ステータス: 
+                        <span id="location-status" role="status" aria-live="polite">待機中</span>
+                    </small>
+                </div>
+                <div class="mt-1">
+                    <small class="text-muted">
+                        表示状態: 
+                        <span id="visibility-status" role="status" aria-live="polite">アクティブ</span>
+                    </small>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h6 class="mb-0">
+                    <i class="fas fa-users" aria-hidden="true"></i> 参加者リスト
+                </h6>
+            </div>
+            <div class="card-body">
+                <div id="participants-list" class="participant-list" role="region" aria-live="polite" aria-label="参加者一覧">
+                    <div class="loading">
+                        <div class="spinner" role="status" aria-label="読み込み中"></div>
+                        <p>読み込み中...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card mt-3">
+            <div class="card-header">
+                <h6 class="mb-0">
+                    <i class="fas fa-info-circle" aria-hidden="true"></i> 共有情報
+                </h6>
+            </div>
+            <div class="card-body">
+                <div class="mb-2">
+                    <small class="text-muted">セッションID</small>
+                    <div class="font-monospace small" data-session-id="{{ session.session_id|escapejs }}" aria-label="セッション識別子">
+                        {{ session.session_id|truncatechars:16 }}...
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <small class="text-muted">有効期限</small>
+                    <div>{{ expires_at|date:"Y/m/d H:i" }}</div>
+                </div>
+                <div class="mb-2">
+                    <small class="text-muted">共有時間</small>
+                    <div>{{ session.duration_minutes }}分</div>
+                </div>
+                <div class="mb-2">
+                    <small class="text-muted">ステータス</small>
+                    <div id="session-status" role="status" aria-live="polite">
+                        <span class="badge bg-success">アクティブ</span>
+                    </div>
+                </div>
+                <div class="mt-3">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <small class="text-muted">WebSocket接続状態</small>
+                            <div id="websocket-status" class="fw-bold" role="status" aria-live="polite">
+                                <span class="badge bg-secondary">未接続</span>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <small class="text-muted">最後の通信</small>
+                            <div id="last-communication" class="fw-bold text-muted" role="status" aria-live="polite">-</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- チャットモーダル -->
+<div class="modal fade" id="chat-modal" tabindex="-1" aria-labelledby="chat-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content chat-modal-content">
+            <div class="modal-header chat-header">
+                <h5 class="modal-title" id="chat-modal-title">
+                    <i class="fas fa-comments text-primary me-2"></i>
+                    <span class="chat-title-gradient">チャット</span>
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="チャットを閉じる"></button>
+            </div>
+            <div class="modal-body p-0 chat-body">
+                <div class="row g-0 h-100">
+                    <!-- 左側：参加者リスト -->
+                    <div class="col-md-4 chat-participants-panel">
+                        <div class="chat-participants-header">
+                            <h6 class="mb-0">
+                                <i class="fas fa-users me-2"></i>
+                                参加者 (<span id="chat-participants-count">0</span>)
+                            </h6>
+                        </div>
+                        <div class="chat-participants-list" id="chat-participants-list">
+                            <div class="text-center text-muted p-3">
+                                <div class="spinner-border spinner-border-sm me-2" role="status"></div>
+                                読み込み中...
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 右側：チャットエリア -->
+                    <div class="col-md-8 chat-area">
+                        <!-- 現在のチャット相手表示 -->
+                        <div class="chat-recipient-header" id="chat-recipient-header" style="display: none;">
+                            <div class="d-flex align-items-center justify-content-between p-3 border-bottom">
+                                <div class="d-flex align-items-center">
+                                    <div class="recipient-avatar me-2">
+                                        <i class="fas fa-user-circle fa-2x text-primary"></i>
+                                    </div>
+                                    <div>
+                                        <h6 class="mb-0" id="current-recipient-name">全員</h6>
+                                        <small class="text-muted" id="current-recipient-status">グループチャット</small>
+                                    </div>
+                                </div>
+                                <button class="btn btn-outline-secondary btn-sm" id="back-to-group-chat">
+                                    <i class="fas fa-users me-1"></i>グループに戻る
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="chat-messages-container" id="chat-messages-container">
+                            <div class="chat-welcome-message">
+                                <div class="welcome-icon">
+                                    <i class="fas fa-comment-dots"></i>
+                                </div>
+                                <h6>チャットへようこそ！</h6>
+                                <p class="text-muted mb-0">参加者を選んで個人チャットを開始するか、全員とのグループチャットをお楽しみください</p>
+                            </div>
+                            <div class="chat-messages" id="chat-messages">
+                                <!-- チャットメッセージがここに表示されます -->
+                            </div>
+                        </div>
+                        
+                        <div class="chat-input-area">
+                            <div class="typing-indicator" id="typing-indicator" style="display: none;">
+                                <div class="typing-dots">
+                                    <span></span>
+                                    <span></span>
+                                    <span></span>
+                                </div>
+                                <span class="typing-text">誰かが入力中...</span>
+                            </div>
+                            <div class="input-group">
+                                <input 
+                                    type="text" 
+                                    class="form-control chat-input" 
+                                    id="chat-input" 
+                                    placeholder="メッセージを入力..."
+                                    maxlength="500"
+                                    autocomplete="off"
+                                    spellcheck="true"
+                                >
+                                <button 
+                                    class="btn btn-primary chat-send-btn" 
+                                    type="button" 
+                                    id="chat-send-btn"
+                                    aria-label="メッセージを送信"
+                                >
+                                    <i class="fas fa-paper-plane"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 権限要求モーダル -->
+<div class="modal fade" id="permission-modal" tabindex="-1" aria-labelledby="permission-modal-title" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="permission-modal-title">位置情報の利用許可</h5>
+            </div>
+            <div class="modal-body">
+                <p>位置情報を共有するには、ブラウザの位置情報アクセス許可が必要です。</p>
+                <p>「許可」をクリックして位置情報の利用を許可してください。</p>
+                <div class="alert alert-info">
+                    <small>
+                        <i class="fas fa-info-circle" aria-hidden="true"></i>
+                            - ブラウザが表示されていない間は、位置情報の送信は停止されます。<br>
+                            - ブラウザがバックグラウンド状態になると「バックグラウンド表示モード」に切り替わります。<br>
+                            - ブラウザを再表示することで自動的に再接続されます。
+                    </small>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" onclick="requestLocation()" data-action="grant-permission">
+                    許可する
+                </button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                    キャンセル
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- セッション期限切れモーダル -->
+<div class="modal fade" id="session-expired-modal" tabindex="-1" aria-labelledby="session-expired-title" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-danger">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title" id="session-expired-title">
+                    <i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>セッション期限切れ
+                </h5>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-warning mb-3" role="alert">
+                    <i class="fas fa-clock me-2" aria-hidden="true"></i>
+                    このセッションは期限切れになりました。
+                </div>
+                <p class="mb-3">位置情報の共有が自動的に停止されました。</p>
+                <p class="mb-0 text-muted">
+                    <i class="fas fa-info-circle me-1" aria-hidden="true"></i>
+                    新しいセッションを作成するには、トップページに戻ってください。
+                </p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" onclick="goToHome()" data-action="go-home">
+                    <i class="fas fa-home me-1" aria-hidden="true"></i>トップページへ
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 位置情報未対応モーダル -->
+<div class="modal fade" id="geolocation-unsupported-modal" tabindex="-1" aria-labelledby="geolocation-unsupported-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-warning">
+            <div class="modal-header bg-warning text-dark">
+                <h5 class="modal-title" id="geolocation-unsupported-title">
+                    <i class="fas fa-exclamation-triangle me-2" aria-hidden="true"></i>位置情報未対応
+                </h5>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-warning mb-3" role="alert">
+                    <i class="fas fa-mobile-alt me-2" aria-hidden="true"></i>
+                    このブラウザでは位置情報がサポートされていません。
+                </div>
+                <p class="mb-3">位置情報を共有するには、以下のブラウザをお使いください：</p>
+                <ul class="mb-3">
+                    <li>Chrome (推奨)</li>
+                    <li>Firefox</li>
+                    <li>Safari</li>
+                    <li>Edge</li>
+                </ul>
+                <p class="mb-0 text-muted">
+                    <i class="fas fa-info-circle me-1" aria-hidden="true"></i>
+                    また、HTTPSでアクセスしている必要があります。
+                </p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">
+                    <i class="fas fa-check me-1" aria-hidden="true"></i>確認
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- エラー通知用のトースト -->
+<div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 11;">
+    <div id="security-toast" class="toast align-items-center text-white bg-danger border-0" role="alert" aria-live="assertive" aria-atomic="true">
+        <div class="d-flex">
+            <div class="toast-body" id="security-toast-body">
+                <!-- エラーメッセージがここに表示されます -->
+            </div>
+            <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="閉じる"></button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_css %}
+<style nonce="{{ nonce }}">
+.custom-marker {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    font-size: 14px;
+    color: white;
+    text-shadow: 1px 1px 2px rgba(0,0,0,0.7);
+    border-radius: 50%;
+    width: 40px;
+    height: 40px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    border: 2px solid white;
+    position: relative;
+}
+
+.custom-marker::before {
+    content: '';
+    position: absolute;
+    bottom: -5px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 0;
+    height: 0;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-top: 5px solid white;
+}
+
+#location-status {
+    font-weight: bold;
+}
+
+.status-active {
+    color: #28a745;
+}
+
+.status-background {
+    color: #6c757d;
+}
+
+.status-error {
+    color: #dc3545;
+}
+
+#visibility-status {
+    font-weight: bold;
+}
+
+.visibility-active {
+    color: #28a745;
+}
+
+.visibility-background {
+    color: #6c757d;
+}
+
+.participant-item {
+    display: flex;
+    align-items: center;
+    margin-bottom: 10px;
+    padding: 8px;
+    border: 1px solid #e9ecef;
+    border-radius: 5px;
+    background-color: #f8f9fa;
+    word-break: break-word;
+}
+
+.status-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    margin-right: 10px;
+    flex-shrink: 0;
+}
+
+.status-online {
+    background-color: #28a745;
+    box-shadow: 0 0 0 3px rgba(40, 167, 69, 0.3);
+}
+
+.status-offline {
+    background-color: #dc3545;
+}
+
+.status-background {
+    background-color: #6c757d;
+}
+
+.status-waiting {
+    box-shadow: 0 0 0 3px rgba(255, 193, 7, 0.3);
+    animation: pulse-waiting 2s infinite;
+}
+
+@keyframes pulse-waiting {
+    0% {
+        box-shadow: 0 0 0 0 rgba(255, 193, 7, 0.7);
+    }
+    70% {
+        box-shadow: 0 0 0 10px rgba(255, 193, 7, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(255, 193, 7, 0);
+    }
+}
+
+.connection-indicator {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 5px;
+    animation: pulse 2s infinite;
+}
+
+.connection-good {
+    background-color: #28a745;
+}
+
+.connection-poor {
+    background-color: #ffc107;
+}
+
+.connection-bad {
+    background-color: #dc3545;
+}
+
+@keyframes pulse {
+    0% { opacity: 1; }
+    50% { opacity: 0.5; }
+    100% { opacity: 1; }
+}
+
+.realtime-notification {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 9999;
+    max-width: 300px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    border: none;
+    border-radius: 8px;
+}
+
+.ping-indicator {
+    font-size: 0.8em;
+    color: #6c757d;
+}
+
+.following-participant {
+    background-color: rgba(13, 202, 240, 0.1);
+    border-left: 3px solid #0dcaf0;
+}
+
+/* セキュリティ強化: ユーザー入力の視覚的な検証 */
+.input-sanitized {
+    border-left: 3px solid #28a745;
+}
+
+.input-warning {
+    border-left: 3px solid #ffc107;
+}
+
+.input-error {
+    border-left: 3px solid #dc3545;
+}
+
+/* マップコンテナのセキュリティ */
+.map-container {
+    height: 400px;
+    width: 100%;
+    position: relative;
+    overflow: hidden;
+}
+
+.custom-marker {
+    transition: all 0.3s ease;
+}
+
+.custom-marker:hover {
+    transform: scale(1.1);
+}
+
+/* オフセットマーカー用の追加スタイル */
+.custom-div-icon {
+    transition: all 0.2s ease;
+}
+
+/* === チャット関連スタイル === */
+.chat-modal-content {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    border: none;
+    border-radius: 20px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+    overflow: hidden;
+    height: 90vh;
+}
+
+.chat-header {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    border: none;
+    padding: 20px 30px;
+    position: relative;
+}
+
+.chat-header::before {
+    content: '';
+    /* position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0; */
+    background: rgba(255,255,255,0.1);
+    backdrop-filter: blur(10px);
+}
+
+.chat-title-gradient {
+    background: linear-gradient(45deg, #fff, #f0f8ff);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    font-weight: 700;
+    font-size: 1.2rem;
+}
+
+.chat-body {
+    height: calc(90vh - 80px);
+    background: #f8f9fa;
+}
+
+.chat-participants-panel {
+    background: linear-gradient(180deg, #ffffff 0%, #f8f9fa 100%);
+    border-right: 1px solid rgba(0,0,0,0.1);
+    box-shadow: 2px 0 10px rgba(0,0,0,0.05);
+}
+
+.chat-participants-header {
+    padding: 20px 15px 15px;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    border-bottom: 1px solid rgba(255,255,255,0.2);
+}
+
+.chat-participants-list {
+    height: calc(100% - 60px);
+    overflow-y: auto;
+    padding: 10px;
+}
+
+.chat-participant-item {
+    display: flex;
+    align-items: center;
+    padding: 12px 15px;
+    margin-bottom: 8px;
+    background: white;
+    border-radius: 15px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    transition: all 0.3s ease;
+    border-left: 4px solid transparent;
+}
+
+.chat-participant-item:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+}
+
+.chat-participant-item.online {
+    border-left-color: #28a745;
+}
+
+.chat-participant-item.background {
+    border-left-color: #6c757d;
+    opacity: 0.7;
+}
+
+.chat-participant-item.offline {
+    border-left-color: #dc3545;
+    opacity: 0.5;
+}
+
+.chat-area {
+    background: linear-gradient(180deg, #ffffff 0%, #f8f9fa 100%);
+    display: flex;
+    flex-direction: column;
+}
+
+.chat-messages-container {
+    flex: 1;
+    padding: 20px;
+    overflow-y: auto;
+    background: linear-gradient(180deg, #ffffff 0%, #f8f9fa 100%);
+}
+
+.chat-welcome-message {
+    text-align: center;
+    padding: 40px 20px;
+    color: #6c757d;
+}
+
+.welcome-icon {
+    font-size: 3rem;
+    color: #667eea;
+    margin-bottom: 15px;
+    animation: float 3s ease-in-out infinite;
+}
+
+@keyframes float {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-10px); }
+}
+
+.chat-messages {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.chat-message {
+    display: flex;
+    align-items: flex-start;
+    animation: slideInMessage 0.3s ease-out;
+}
+
+@keyframes slideInMessage {
+    from {
+        opacity: 0;
+        transform: translateY(20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.chat-message.own {
+    justify-content: flex-end;
+}
+
+.chat-message-bubble {
+    max-width: 70%;
+    padding: 12px 18px;
+    border-radius: 20px;
+    position: relative;
+    word-wrap: break-word;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.chat-message:not(.own) .chat-message-bubble {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    border-bottom-left-radius: 5px;
+}
+
+.chat-message.own .chat-message-bubble {
+    background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+    color: white;
+    border-bottom-right-radius: 5px;
+}
+
+.chat-message-sender {
+    font-size: 0.85rem;
+    font-weight: 600;
+    margin-bottom: 4px;
+    opacity: 0.9;
+}
+
+.chat-message-text {
+    font-size: 0.95rem;
+    line-height: 1.4;
+    margin: 0;
+}
+
+.chat-message-time {
+    font-size: 0.75rem;
+    opacity: 0.7;
+    margin-top: 4px;
+    text-align: right;
+}
+
+.chat-input-area {
+    padding: 20px;
+    background: white;
+    border-top: 1px solid rgba(0,0,0,0.1);
+    box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
+}
+
+.typing-indicator {
+    padding: 10px 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #6c757d;
+    font-size: 0.9rem;
+}
+
+.typing-dots {
+    display: flex;
+    gap: 4px;
+}
+
+.typing-dots span {
+    width: 6px;
+    height: 6px;
+    background: #667eea;
+    border-radius: 50%;
+    animation: typing-bounce 1.4s infinite ease-in-out;
+}
+
+.typing-dots span:nth-child(1) { animation-delay: -0.32s; }
+.typing-dots span:nth-child(2) { animation-delay: -0.16s; }
+.typing-dots span:nth-child(3) { animation-delay: 0s; }
+
+@keyframes typing-bounce {
+    0%, 80%, 100% {
+        transform: scale(0);
+    }
+    40% {
+        transform: scale(1);
+    }
+}
+
+.chat-input {
+    border: 2px solid #e9ecef;
+    border-radius: 25px;
+    padding: 12px 20px;
+    font-size: 0.95rem;
+    transition: all 0.3s ease;
+    background: rgba(255,255,255,0.9);
+    backdrop-filter: blur(10px);
+}
+
+.chat-input:focus {
+    border-color: #667eea;
+    box-shadow: 0 0 0 0.2rem rgba(102, 126, 234, 0.25);
+    background: white;
+}
+
+.chat-send-btn {
+    border-radius: 50%;
+    width: 50px;
+    height: 50px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    border: none;
+    margin-left: 10px;
+    transition: all 0.3s ease;
+    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+}
+
+.chat-send-btn:hover {
+    transform: scale(1.1);
+    box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+}
+
+.chat-send-btn:disabled {
+    opacity: 0.5;
+    transform: none;
+    cursor: not-allowed;
+}
+
+/* システムメッセージスタイル */
+.chat-message.system {
+    justify-content: center;
+}
+
+.chat-message.system .chat-message-bubble {
+    background: linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%);
+    color: #333;
+    font-size: 0.85rem;
+    padding: 8px 15px;
+    border-radius: 15px;
+    max-width: 80%;
+    text-align: center;
+    border: 1px solid rgba(0,0,0,0.1);
+}
+
+/* 通知バッジのアニメーション */
+#chat-notification-badge {
+    animation: bounce-notification 0.6s ease-out;
+}
+
+@keyframes bounce-notification {
+    0% { transform: translate(50%, -50%) scale(0); }
+    50% { transform: translate(50%, -50%) scale(1.2); }
+    100% { transform: translate(50%, -50%) scale(1); }
+}
+
+/* チャットボタンのホバー効果 */
+#chat-toggle {
+    position: relative;
+    overflow: hidden;
+    transition: all 0.3s ease;
+}
+
+#chat-toggle::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 0;
+    height: 0;
+    background: rgba(255,255,255,0.3);
+    border-radius: 50%;
+    transition: all 0.3s ease;
+    transform: translate(-50%, -50%);
+}
+
+#chat-toggle:hover::before {
+    width: 100px;
+    height: 100px;
+}
+
+/* スクロールバーのカスタマイズ */
+.chat-messages-container::-webkit-scrollbar,
+.chat-participants-list::-webkit-scrollbar {
+    width: 6px;
+}
+
+.chat-messages-container::-webkit-scrollbar-track,
+.chat-participants-list::-webkit-scrollbar-track {
+    background: rgba(0,0,0,0.1);
+    border-radius: 3px;
+}
+
+.chat-messages-container::-webkit-scrollbar-thumb,
+.chat-participants-list::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, #667eea 0%, #764ba2 100%);
+    border-radius: 3px;
+}
+
+/* レスポンシブ対応 */
+@media (max-width: 768px) {
+    .chat-modal-content {
+        height: 85vh;
+        border-radius: 15px;
+    }
+
+    /* 参加者パネルを左側に固定表示 */
+    .chat-participants-panel {
+        display: flex;
+        position: absolute;
+        top: 0;
+        left: 0;
+        height: 100%;
+        width: 150px; /* 適宜調整 */
+        z-index: 1000;
+        flex-direction: column;
+        background: linear-gradient(180deg, #ffffff 0%, #f8f9fa 100%);
+        box-shadow: 2px 0 10px rgba(0,0,0,0.1);
+    }
+
+    .chat-area {
+        margin-left: 150px; /* 参加者パネル分の余白 */
+        width: calc(100% - 200px) !important;
+    }
+
+    .chat-message-bubble {
+        max-width: 85%;
+    }
+    #chat-input {
+        font-size: 16px; /* ズーム抑止 */
+}
+}
+
+/* 接続状態インジケーター */
+.chat-connection-status {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.8);
+    color: white;
+    padding: 5px 15px;
+    border-radius: 15px;
+    font-size: 0.8rem;
+    z-index: 1000;
+    transition: all 0.3s ease;
+}
+
+.chat-connection-status.connected {
+    background: rgba(40, 167, 69, 0.9);
+}
+
+.chat-connection-status.disconnected {
+    background: rgba(220, 53, 69, 0.9);
+}
+
+/* チャット参加者のオンライン状態 */
+.chat-participant-status {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 8px;
+    flex-shrink: 0;
+}
+
+.chat-participant-status.online {
+    background: #28a745;
+    box-shadow: 0 0 0 2px rgba(40, 167, 69, 0.3);
+}
+
+.chat-participant-status.background {
+    background: #6c757d;
+}
+
+.chat-participant-status.offline {
+    background: #dc3545;
+}
+
+/* メッセージ送信アニメーション */
+.chat-message.sending {
+    opacity: 0.6;
+}
+
+.chat-message.sending .chat-message-bubble {
+    background: linear-gradient(135deg, #ccc 0%, #999 100%) !important;
+}
+
+/* 新着メッセージ強調 */
+.chat-message.new-message {
+    animation: highlightNewMessage 2s ease-out;
+}
+
+@keyframes highlightNewMessage {
+    0% {
+        background: rgba(102, 126, 234, 0.2);
+        transform: scale(1.02);
+    }
+    100% {
+        background: transparent;
+        transform: scale(1);
+    }
+}
+
+
+/* === Chat volume hardening === */
+.chat-modal-content{
+  display:flex;
+  flex-direction:column;
+  height:90vh;
+  min-height:0; /* 重要：子が正しく縮む */
+}
+.chat-body{
+  flex:1;
+  display:flex;
+  min-height:0; /* 重要 */
+}
+.chat-participants-panel{
+  flex:0 0 240px;
+  min-width:0;
+  overflow:auto;
+}
+.chat-area{
+  flex:1;
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  min-height:0; /* 重要 */
+}
+.chat-messages-container{
+  flex:1;
+  min-height:0; /* 重要 */
+  overflow-y:auto;
+  contain: layout size style; /* リレイアウト範囲を局所化＝安定＆高速化 */
+}
+.chat-messages{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  padding:8px 10px;
+}
+
+/* 長文・長URL・絵文字のはみ出し防止 */
+.chat-message-bubble{
+  max-width: 80%;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.chat-message-text{
+  white-space: pre-wrap;           /* 改行保持しつつ折返し */
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.chat-message-bubble pre,
+.chat-message-bubble code{
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.chat-message-bubble img, 
+.chat-message-bubble video, 
+.chat-message-bubble canvas{
+  max-width:100%;
+  height:auto;
+  display:block;
+}
+
+/* 多量メッセージ時のコスト削減（装飾弱め） */
+.chat-message-bubble{
+  box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+}
+/* 個人チャット用の追加CSS */
+
+/* 参加者リストのクリック可能スタイル */
+.chat-participant-item {
+    display: flex;
+    align-items: center;
+    padding: 12px 15px;
+    margin-bottom: 8px;
+    background: white;
+    border-radius: 15px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    transition: all 0.3s ease;
+    border-left: 4px solid transparent;
+    cursor: pointer;
+    position: relative;
+}
+
+.chat-participant-item:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+    background: #f8f9fa;
+}
+
+.chat-participant-item.selected {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    border-left-color: #fff;
+}
+
+.chat-participant-item.selected:hover {
+    background: linear-gradient(135deg, #5a6fd8 0%, #6a4190 100%);
+}
+
+/* 未読メッセージバッジ */
+.participant-unread-badge {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    background: #dc3545;
+    color: white;
+    border-radius: 50%;
+    width: 20px;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.7rem;
+    font-weight: bold;
+    animation: bounce-notification 0.6s ease-out;
+}
+
+/* チャット相手ヘッダー */
+.chat-recipient-header {
+    background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+    border-bottom: 2px solid #dee2e6;
+}
+
+.recipient-avatar {
+    color: #667eea;
+}
+
+/* メッセージタイプ別スタイル */
+.chat-message.private {
+    position: relative;
+}
+
+.chat-message.private::before {
+    content: '🔒';
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    font-size: 0.8rem;
+    opacity: 0.7;
+}
+
+.chat-message.group {
+    position: relative;
+}
+
+.chat-message.group::before {
+    content: '👥';
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    font-size: 0.8rem;
+    opacity: 0.7;
+}
+
+/* プライベートメッセージの差別化 */
+.chat-message.private:not(.own) .chat-message-bubble {
+    background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%);
+    border-bottom-left-radius: 5px;
+}
+
+.chat-message.private.own .chat-message-bubble {
+    background: linear-gradient(135deg, #a55eea 0%, #8b5ebf 100%);
+    border-bottom-right-radius: 5px;
+}
+
+/* グループチャット選択項目 */
+.group-chat-item {
+    display: flex;
+    align-items: center;
+    padding: 12px 15px;
+    margin-bottom: 8px;
+    background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+    color: white;
+    border-radius: 15px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    transition: all 0.3s ease;
+    cursor: pointer;
+    border: 2px solid transparent;
+}
+
+.group-chat-item:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+    border-color: rgba(255,255,255,0.3);
+}
+
+.group-chat-item.selected {
+    border-color: white;
+    box-shadow: 0 0 0 3px rgba(255,255,255,0.3);
+}
+
+/* チャット相手名表示 */
+.message-recipient-info {
+    font-size: 0.75rem;
+    opacity: 0.8;
+    margin-bottom: 2px;
+    font-style: italic;
+}
+
+/* 未読カウント全体のスタイル調整 */
+.total-unread-badge {
+    background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%);
+    animation: pulse-unread 2s infinite;
+}
+
+@keyframes pulse-unread {
+    0% { transform: translate(50%, -50%) scale(1); }
+    50% { transform: translate(50%, -50%) scale(1.1); }
+    100% { transform: translate(50%, -50%) scale(1); }
+}
+</style>
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ nonce }}">
+    // セキュリティ強化: XSS対策とデータ検証
+    window.djangoData = {
+        sessionId: "{{ session.session_id|escapejs|safe }}",
+        participantId: "{{ participant_id|escapejs|safe }}",
+        expiresAt: "{{ expires_at|date:'c'|escapejs|safe }}",
+        csrfToken: "{{ csrf_token|escapejs|safe }}",
+        websocketUrl: "{{ websocket_url|escapejs|safe }}"
+    };
+    
+</script>
+<script src="{% static 'js/common.js' %}" nonce="{{ nonce }}"></script>
+<script src="{% static 'js/location-sharing.js' %}" nonce="{{ nonce }}"></script>
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+
+{% endblock %}

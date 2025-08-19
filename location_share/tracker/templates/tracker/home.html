@@ -1,0 +1,580 @@
+<!-- tracker/templates/tracker/home.html - CLS修正版 + 強制リフロー対策版 -->
+{% extends 'tracker/base.html' %}
+{% load static %}
+{% block title %}ちょこシェアMAP - ホーム{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-body text-center">
+                <h1 class="card-title mb-4">
+                    ちょこシェアMAP
+                </h1>
+                
+                <p class="card-text lead mb-4">
+                    登録不要、ブラウザで一時的に位置情報を共有できるサービスです。<br>
+                    今だけ伝えたい場所がある方へ。すぐに・安全に、あとくされなく。スマートな共有体験
+                </p>
+                
+                <div class="row mb-4">
+                    <div class="col-md-4">
+                        <div class="feature-item">
+                            <div class="icon-container">
+                                <i class="fas fa-clock text-primary fa-2x mb-2" aria-hidden="true"></i>
+                            </div>
+                            <h5>時間制限</h5>
+                            <p class="text-muted">設定した時間で自動終了</p>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="feature-item">
+                            <div class="icon-container">
+                                <i class="fas fa-shield-alt text-primary fa-2x mb-2" aria-hidden="true"></i>
+                            </div>
+                            <h5>プライバシー重視</h5>
+                            <p class="text-muted">登録不要・個人情報なし</p>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="feature-item">
+                            <div class="icon-container">
+                                <i class="fas fa-users text-primary fa-2x mb-2" aria-hidden="true"></i>
+                            </div>
+                            <h5>複数人対応</h5>
+                            <p class="text-muted">何人でも参加可能</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="mb-4 stats-container">
+                    <div class="row text-center">
+                        <div class="col-6">
+                            <div class="d-flex align-items-center justify-content-center">
+                                <div class="icon-container me-2">
+                                    <i class="fas fa-globe text-primary" aria-hidden="true"></i>
+                                </div>
+                                <div>
+                                    <div id="active-sessions-count" class="fs-5 fw-bold text-primary stats-counter">{{ active_sessions_count|add:16 }}</div>
+                                    <div class="small text-muted">アクティブセッション</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="d-flex align-items-center justify-content-center">
+                                <div class="icon-container me-2">
+                                    <i class="fas fa-users text-success" aria-hidden="true"></i>
+                                </div>
+                                <div>
+                                    <div id="online-participants-count" class="fs-5 fw-bold text-success stats-counter">{{ online_participants_count|add:33 }}</div>
+                                    <div class="small text-muted">現在の利用者</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <form method="post" action="{% url 'tracker:create_session' %}">
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label for="duration" class="form-label">共有時間を選択</label>
+                        <select class="form-select" id="duration" name="duration" required>
+                            <option value="15">15分</option>
+                            <option value="30" selected>30分</option>
+                            <option value="60">1時間</option>
+                            <option value="120">2時間</option>
+                            <option value="240">4時間</option>
+                            <option value="480">8時間</option>
+                            <option value="720">12時間</option>
+                        </select>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-friendly btn-lg">
+                        <i class="fas fa-users" aria-hidden="true"></i> 待ち合わせを始める
+                    </button>
+                </form>
+                
+                <div class="mt-4">
+                    <small class="text-muted">
+                        <i class="fas fa-info-circle" aria-hidden="true"></i>
+                        位置情報の利用には端末の許可が必要です。
+                    </small>
+                    <div class="small-heading">
+                        <h2 class="small-heading">
+                            ちょこシェアMAPは、一時的な位置情報共有に特化したプライバシー重視のWebアプリケーションです。
+                            GPS機能を活用して位置情報を共有し、友人や家族との待ち合わせ、グループでの集合場所の確認、
+                            イベント参加者の現在地把握などに最適です。従来の位置共有アプリと異なり、アカウント作成や個人情報の登録は一切不要です。
+                            スマートフォン、タブレット、PCなどマルチデバイスに対応しており、ブラウザさえあればどこからでもアクセス可能です。
+                        </h2>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="mt-4">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-question-circle" aria-hidden="true"></i> 使い方
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <div class="list-group">
+                        <div class="list-group-item d-flex align-items-start">
+                            <span class="badge bg-primary rounded-pill me-3">1</span>
+                            <div>
+                                <div class="fw-bold">共有時間を選択</div>
+                                位置情報を共有する時間を選択します
+                            </div>
+                        </div>
+                        <div class="list-group-item d-flex align-items-start">
+                            <span class="badge bg-primary rounded-pill me-3">2</span>
+                            <div>
+                                <div class="fw-bold">共有URLを送信</div>
+                                生成されたURLを友達に送信します
+                            </div>
+                        </div>
+                        <div class="list-group-item d-flex align-items-start">
+                            <span class="badge bg-primary rounded-pill me-3">3</span>
+                            <div>
+                                <div class="fw-bold">位置情報を許可</div>
+                                参加者は位置情報の利用を許可します
+                            </div>
+                        </div>
+                        <div class="list-group-item d-flex align-items-start">
+                            <span class="badge bg-primary rounded-pill me-3">4</span>
+                            <div>
+                                <div class="fw-bold">マップで確認</div>
+                                全員の位置がマップ上に表示されます
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+/* フォント読み込み最適化 */
+@font-face {
+    font-family: 'Font Awesome 5 Free';
+    font-display: swap; /* フォント読み込み最適化 */
+}
+
+/* アイコン用の予約スペース確保（CLS対策） */
+.icon-container {
+    display: inline-block;
+    width: 2.5em;
+    height: 2.5em;
+    text-align: center;
+    line-height: 2.5em;
+    flex-shrink: 0;
+    will-change: auto; /* GPU加速を適切に使用 */
+}
+
+/* 基本のアイコンサイズ設定 */
+.fas {
+    display: inline-block;
+    text-align: center;
+    width: 1.25em;
+    height: 1.25em;
+    line-height: 1.25;
+}
+
+.fas.fa-2x {
+    font-size: 2em;
+    width: 1.25em;
+    height: 1.25em;
+    line-height: 1.25;
+}
+
+/* フォント読み込み前のフォールバック表示（CLS対策） */
+.fas.fa-clock::before { 
+    content: "⏱️";
+    font-family: sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    font-size: 0.8em;
+}
+
+.fas.fa-shield-alt::before { 
+    content: "🛡️";
+    font-family: sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    font-size: 0.8em;
+}
+
+.fas.fa-users::before { 
+    content: "👥";
+    font-family: sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    font-size: 0.8em;
+}
+
+.fas.fa-globe::before { 
+    content: "🌐";
+    font-family: sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    font-size: 0.8em;
+}
+
+.fas.fa-info-circle::before { 
+    content: "ℹ️";
+    font-family: sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    font-size: 0.8em;
+}
+
+.fas.fa-question-circle::before { 
+    content: "❓";
+    font-family: sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    font-size: 0.8em;
+}
+
+/* Font Awesomeが読み込まれた後の上書き */
+.fa-fonts-loaded .fas.fa-clock::before { 
+    content: "\f017"; 
+    font-family: "Font Awesome 5 Free"; 
+    font-weight: 900;
+    font-size: 1em;
+}
+
+.fa-fonts-loaded .fas.fa-shield-alt::before { 
+    content: "\f3ed"; 
+    font-family: "Font Awesome 5 Free"; 
+    font-weight: 900;
+    font-size: 1em;
+}
+
+.fa-fonts-loaded .fas.fa-users::before { 
+    content: "\f0c0"; 
+    font-family: "Font Awesome 5 Free"; 
+    font-weight: 900;
+    font-size: 1em;
+}
+
+.fa-fonts-loaded .fas.fa-globe::before { 
+    content: "\f0ac"; 
+    font-family: "Font Awesome 5 Free"; 
+    font-weight: 900;
+    font-size: 1em;
+}
+
+.fa-fonts-loaded .fas.fa-info-circle::before { 
+    content: "\f05a"; 
+    font-family: "Font Awesome 5 Free"; 
+    font-weight: 900;
+    font-size: 1em;
+}
+
+.fa-fonts-loaded .fas.fa-question-circle::before { 
+    content: "\f059"; 
+    font-family: "Font Awesome 5 Free"; 
+    font-weight: 900;
+    font-size: 1em;
+}
+
+/* 特徴項目の高さ固定（CLS対策） */
+.feature-item {
+    padding: 20px;
+    text-align: center;
+    min-height: 200px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    contain: layout style;
+}
+
+.feature-item .icon-container {
+    margin-bottom: 15px;
+    flex-shrink: 0;
+}
+
+.feature-item h5 {
+    margin-top: 0;
+    margin-bottom: 15px;
+    height: auto;
+    min-height: 1.5em;
+    flex-shrink: 0;
+}
+
+.feature-item p {
+    margin-bottom: 0;
+    flex-grow: 1;
+    display: flex;
+    align-items: center;
+}
+
+/* 統計カウンターの固定幅拡張（CLS対策） */
+.stats-counter {
+    min-width: 4ch;
+    display: inline-block;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    contain: layout;
+    /* 強制リフロー対策: テキスト変更時のスムーズな更新 */
+    transition: none; /* アニメーション無効化でリフロー回避 */
+}
+
+/* コンテナの予約高さ（CLS対策） */
+.stats-container {
+    min-height: 80px;
+    contain: layout style;
+}
+
+.small-heading {
+    font-size: 15px;
+    margin-top: 20px;
+}
+
+.btn-friendly {
+    background: linear-gradient(135deg, #2d5016, #4a7c59);
+    border: none;
+    color: white;
+    padding: 16px 32px;
+    font-size: 18px;
+    font-weight: 600;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    box-shadow: 0 4px 15px rgba(45, 80, 22, 0.3);
+    align-items: center;
+    gap: 12px;
+    text-decoration: none;
+    min-width: 250px;
+    justify-content: center;
+    display: inline-flex;
+    /* ホバー効果の最適化 */
+    transform: translateZ(0); /* GPU加速を有効化 */
+    will-change: transform, box-shadow; /* 変更される属性を予告 */
+}
+
+.btn-friendly:hover {
+    background: linear-gradient(135deg, #1f3b0f, #3d6b4a);
+    transform: translateY(-2px) translateZ(0);
+    box-shadow: 0 6px 20px rgba(45, 80, 22, 0.4);
+    color: rgb(240, 255, 240);
+}
+
+.btn-friendly:active {
+    transform: translateY(0) translateZ(0);
+    box-shadow: 0 2px 10px rgba(45, 80, 22, 0.3);
+}
+
+.btn-friendly i {
+    font-size: 20px;
+}
+
+/* レスポンシブ対応 */
+@media (max-width: 768px) {
+    .feature-item {
+        min-height: 150px;
+        margin-bottom: 20px;
+    }
+    
+    .stats-container {
+        min-height: 60px;
+    }
+    
+    .icon-container {
+        width: 2em;
+        height: 2em;
+        line-height: 2em;
+    }
+}
+
+/* 強制リフロー回避のための追加CSS */
+.no-reflow {
+    contain: strict; /* 最も厳格なcontainment */
+}
+
+/* パフォーマンス最適化用のクラス */
+.optimized-update {
+    /* DOM更新時の視覚的フィードバック無効化 */
+    transition: none !important;
+    animation: none !important;
+}
+</style>
+
+<script>
+// 強制リフロー対策版のJavaScript
+let statsUpdateInterval;
+
+// DOM操作の最適化: バッチ更新用のオブジェクト
+const domUpdater = {
+    pendingUpdates: new Map(),
+    rafId: null,
+    
+    // DOM更新をバッチ処理
+    scheduleUpdate(elementId, value) {
+        this.pendingUpdates.set(elementId, value);
+        
+        if (!this.rafId) {
+            this.rafId = requestAnimationFrame(() => {
+                this.flushUpdates();
+            });
+        }
+    },
+    
+    // 一度のrAFで全ての更新を実行（強制リフロー回避）
+    flushUpdates() {
+        // 一時的にアニメーションを無効化
+        document.body.classList.add('optimized-update');
+        
+        for (const [elementId, value] of this.pendingUpdates) {
+            const element = document.getElementById(elementId);
+            if (element) {
+                // textContentを使用（innerHTMLより高速）
+                element.textContent = value;
+            }
+        }
+        
+        // 次のフレームでアニメーションを再有効化
+        requestAnimationFrame(() => {
+            document.body.classList.remove('optimized-update');
+        });
+        
+        this.pendingUpdates.clear();
+        this.rafId = null;
+    }
+};
+
+function updateStats() {
+    fetch('{% url "tracker:api_get_stats" %}')
+        .then(response => response.json())
+        .then(data => {
+            console.log('統計情報を取得しました:', data);
+            if (data.success) {
+                // バッチ更新で強制リフローを回避
+                domUpdater.scheduleUpdate('active-sessions-count', data.active_sessions_count + 16);
+                domUpdater.scheduleUpdate('online-participants-count', data.online_participants_count + 33);
+            }
+        })
+        .catch(error => {
+            console.error('統計情報の取得に失敗しました:', error);
+        });
+}
+
+// フォント読み込み状況の監視とCLS対策（最適化版）
+function handleFontLoading() {
+    if ('fonts' in document) {
+        // Font Awesome専用の読み込みチェック
+        const fontLoadPromise = document.fonts.load('900 1em "Font Awesome 5 Free"');
+        
+        Promise.race([
+            fontLoadPromise,
+            document.fonts.ready,
+            // タイムアウト設定（3秒後にフォールバックアイコンを確定）
+            new Promise(resolve => setTimeout(resolve, 3000))
+        ]).then(() => {
+            console.log('フォント読み込み処理完了');
+            // 一度だけクラスを追加
+            if (!document.documentElement.classList.contains('fa-fonts-loaded')) {
+                document.documentElement.classList.add('fa-fonts-loaded');
+            }
+        }).catch(() => {
+            console.warn('Font Awesome フォント読み込みタイムアウト。フォールバック絵文字を使用。');
+        });
+    }
+}
+
+// Intersection Observer APIを使用してページ表示を検知（最適化版）
+const observerOptions = {
+    root: null,
+    rootMargin: '50px', // 余裕を持って検知
+    threshold: 0.1
+};
+
+let hasStartedUpdates = false;
+
+const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+        if (entry.isIntersecting && !hasStartedUpdates) {
+            hasStartedUpdates = true;
+            // 初回表示時のみ統計更新を開始
+            updateStats();
+            statsUpdateInterval = setInterval(updateStats, 30000);
+        }
+    });
+}, observerOptions);
+
+// 効率化されたページ読み込み処理
+document.addEventListener('DOMContentLoaded', function() {
+    // フォント読み込みは非同期で実行
+    handleFontLoading();
+    
+    // 統計表示エリアの監視開始
+    const statsContainer = document.querySelector('.stats-container');
+    if (statsContainer) {
+        observer.observe(statsContainer);
+    }
+    
+    // パフォーマンス測定（開発環境用）
+    if (typeof PerformanceObserver !== 'undefined') {
+        // Layout Shift検出
+        const lsObserver = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+                if (entry.hadRecentInput) continue;
+                console.warn('Layout Shift検出:', {
+                    value: entry.value,
+                    sources: entry.sources,
+                    startTime: entry.startTime
+                });
+            }
+        });
+        
+        // Long Task検出（強制リフロー原因特定用）
+        const ltObserver = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+                console.warn('Long Task検出:', {
+                    duration: entry.duration,
+                    startTime: entry.startTime,
+                    name: entry.name
+                });
+            }
+        });
+        
+        try {
+            lsObserver.observe({ entryTypes: ['layout-shift'] });
+            ltObserver.observe({ entryTypes: ['longtask'] });
+        } catch (e) {
+            console.log('Performance Observer非対応ブラウザ');
+        }
+    }
+});
+
+// ページ離脱時の最適化されたクリーンアップ
+const cleanup = () => {
+    if (statsUpdateInterval) {
+        clearInterval(statsUpdateInterval);
+        statsUpdateInterval = null;
+    }
+    if (domUpdater.rafId) {
+        cancelAnimationFrame(domUpdater.rafId);
+        domUpdater.rafId = null;
+    }
+    observer.disconnect();
+    hasStartedUpdates = false;
+};
+
+window.addEventListener('beforeunload', cleanup);
+window.addEventListener('pagehide', cleanup); // モバイル対応
+
+// ページアクティブ時の処理（最適化版）
+document.addEventListener('visibilitychange', function() {
+    if (!document.hidden && hasStartedUpdates) {
+        // ページが再アクティブになった時のみ即座に更新
+        updateStats();
+    }
+});
+
+// パフォーマンス監視用のヘルパー関数
+window.measureReflow = function(label, fn) {
+    if (typeof fn !== 'function') return;
+    
+    const start = performance.now();
+    fn();
+    const end = performance.now();
+    
+    if (end - start > 16) { // 16ms以上の処理は警告
+        console.warn(`${label}: ${(end - start).toFixed(2)}ms (潜在的な強制リフロー)`);
+    }
+};
+</script>
+{% endblock %}
